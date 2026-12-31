@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multistream Studio — একসাথে সব জায়গায় লাইভ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Arial,sans-serif;background:#0b1120;color:#fff}
+.wrap{max-width:980px;margin:auto;padding:16px}
+h1{color:#facc15;font-size:24px;margin:8px 0}
+.card{background:#16213a;border:1px solid #2b3a5f;border-radius:14px;padding:14px;margin:12px 0}
+video{width:100%;max-height:52vh;background:#000;border-radius:12px}
+label{display:block;font-size:13px;color:#cbd5e1;margin:8px 0 4px}
+input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.btn{border:0;border-radius:10px;padding:13px 22px;font-weight:700;cursor:pointer;font-size:16px}
+.go{background:#dc2626;color:#fff}.stop{background:#334155;color:#fff}.cam{background:#f59e0b;color:#111}
+#log{background:#020617;border-radius:10px;padding:10px;height:150px;overflow:auto;font-size:12px;white-space:pre-wrap}
+.live{color:#f87171;font-weight:700}.ok{color:#4ade80}
+small{color:#94a3b8}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🎥 Multistream Studio</h1>
+<p>একবার লাইভ করলেই Facebook, YouTube, TikTok, X — সব জায়গায় একসাথে যাবে।</p>
+<div class="card">
+<video id="preview" autoplay muted playsinline></video>
+<div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap">
+<button class="btn cam" id="camBtn">ক্যামেরা চালু করো</button>
+<button class="btn go" id="startBtn">🔴 লাইভ শুরু</button>
+<button class="btn stop" id="stopBtn">লাইভ বন্ধ</button>
+<span id="status"></span>
+</div>
+<label>ভিডিও কোয়ালিটি (Bitrate)</label>
+<select id="bitrate"><option value="1500">1500 — ধীর নেট</option><option value="2500">2500 — মাঝারি</option><option value="3500" selected>3500 — ভালো</option><option value="6000">6000 — খুব ভালো নেট</option></select>
+</div>
+<div id="platforms"></div>
+<div class="card"><b>লগ</b><div id="log"></div>
+<small>Stream Key কাউকে দিও না। Key শুধু এই পেজ থেকে সার্ভারে যায়, কোথাও সেভ হয় না।</small></div>
+</div>
+<script>
+const PLATFORMS=[
+ {id:"fb",name:"Facebook",url:"rtmps://live-api-s.facebook.com:443/rtmp/"},
+ {id:"yt",name:"YouTube",url:"rtmp://a.rtmp.youtube.com/live2"},
+ {id:"tt",name:"TikTok (খাড়া ভিডিও 9:16)",url:""},
+ {id:"x",name:"X (Twitter)",url:""}
+];
+const box=document.getElementById("platforms");
+PLATFORMS.forEach(p=>{
+ const d=document.createElement("div");d.className="card";
+ d.innerHTML='<label style="font-size:16px;color:#fff"><input type="checkbox" id="en-'+p.id+'" style="width:auto"> '+p.name+'</label>'
+ +'<div class="grid"><div><label>RTMP URL</label><input id="url-'+p.id+'" value="'+p.url+'" placeholder="rtmp://..."></div>'
+ +'<div><label>Stream Key</label><input id="key-'+p.id+'" type="password" placeholder="তোমার stream key"></div></div>';
+ box.appendChild(d);
+});
+const logEl=document.getElementById("log"),statusEl=document.getElementById("status");
+function log(m){logEl.textContent+=m+"\n";logEl.scrollTop=logEl.scrollHeight;}
+let stream=null,recorder=null,ws=null;
+document.getElementById("camBtn").onclick=async()=>{
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:"user"},audio:true});
+  document.getElementById("preview").srcObject=stream;log("ক্যামেরা চালু হয়েছে ✅");
+ }catch(e){log("ক্যামেরা চালু হয়নি: "+e.message);}
+};
+document.getElementById("startBtn").onclick=()=>{
+ if(!stream){log("আগে ক্যামেরা চালু করো।");return;}
+ const targets=PLATFORMS.map(p=>({id:p.id,enabled:document.getElementById("en-"+p.id).checked,
+   url:document.getElementById("url-"+p.id).value.trim(),key:document.getElementById("key-"+p.id).value.trim()}))
+   .filter(t=>t.enabled&&t.url&&t.key);
+ if(!targets.length){log("কমপক্ষে একটা প্ল্যাটফর্মে টিক দিয়ে URL ও Key দাও।");return;}
+ const proto=location.protocol==="https:"?"wss:":"ws:";
+ ws=new WebSocket(proto+"//"+location.host);
+ ws.onopen=()=>{
+   ws.send(JSON.stringify({type:"start",targets,bitrateKbps:Number(document.getElementById("bitrate").value),
+     hasAudio:stream.getAudioTracks().length>0}));
+   const mime=MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")?"video/webm;codecs=vp8,opus":"video/webm";
+   recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4000000});
+   recorder.ondataavailable=e=>{if(e.data.size&&ws.readyState===1)ws.send(e.data);};
+   recorder.start(250);
+ };
+ ws.onmessage=e=>{
+   try{const m=JSON.parse(e.data);
+     if(m.type==="log")log(m.message);
+     if(m.type==="error")log("❌ "+m.message);
+     if(m.type==="status")statusEl.innerHTML=m.live?'<span class="live">🔴 LIVE</span>':'<span class="ok">বন্ধ</span>';
+   }catch(_){}
+ };
+ ws.onclose=()=>{statusEl.textContent="সংযোগ বন্ধ";};
+};
+document.getElementById("stopBtn").onclick=()=>{
+ if(recorder&&recorder.state!=="inactive")recorder.stop();
+ if(ws&&ws.readyState===1){ws.send(JSON.stringify({type:"stop"}));setTimeout(()=>ws.close(),500);}
+ statusEl.textContent="বন্ধ করা হচ্ছে...";
+};
+</script>
+</body>
+</html>
