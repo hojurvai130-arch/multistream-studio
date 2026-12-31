@@ -1,0 +1,16 @@
+# Render Blueprint — Multistream Studio (Free plan, no card)
+# Deploy: Render Dashboard > New > Blueprint > connect the Git repo
+# containing these files (render.yaml must be at repo root).
+services:
+  - type: web
+    name: multistream-studio
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      # Free plan is only 0.1 CPU / 512 MB — ultrafast preset is
+      # essential or ffmpeg cannot keep up with a live stream.
+      - key: FFMPEG_PRESET
+        value: ultrafast
