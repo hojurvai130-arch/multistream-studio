@@ -9,36 +9,80 @@
 .wrap{max-width:980px;margin:auto;padding:16px}
 h1{color:#facc15;font-size:24px;margin:8px 0}
 .card{background:#16213a;border:1px solid #2b3a5f;border-radius:14px;padding:14px;margin:12px 0}
-video{width:100%;max-height:52vh;background:#000;border-radius:12px}
+canvas{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px}
 label{display:block;font-size:13px;color:#cbd5e1;margin:8px 0 4px}
-input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff}
+input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff}
+input[type=color]{height:44px;padding:4px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
-.btn{border:0;border-radius:10px;padding:13px 22px;font-weight:700;cursor:pointer;font-size:16px}
+.btn{border:0;border-radius:10px;padding:13px 20px;font-weight:700;cursor:pointer;font-size:16px}
 .go{background:#dc2626;color:#fff}.stop{background:#334155;color:#fff}.cam{background:#f59e0b;color:#111}
+.alt{background:#1e40af;color:#fff}.del{background:#7f1d1d;color:#fff;padding:8px 14px;font-size:14px}
+.tabs{display:flex;gap:10px;margin:10px 0}
+.tab{flex:1;padding:14px;border-radius:10px;border:2px solid #334155;background:#0f172a;color:#cbd5e1;font-size:17px;font-weight:700;cursor:pointer}
+.tab.on{border-color:#facc15;color:#facc15;background:#1c2a4a}
 #log{background:#020617;border-radius:10px;padding:10px;height:150px;overflow:auto;font-size:12px;white-space:pre-wrap}
 .live{color:#f87171;font-weight:700}.ok{color:#4ade80}
 small{color:#94a3b8}
+.saved{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:10px;margin:8px 0}
+.saved b{word-break:break-all}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
 </style>
 </head>
 <body>
 <div class="wrap">
 <h1>🎥 Multistream Studio</h1>
 <p>একবার লাইভ করলেই Facebook, YouTube, TikTok, X — সব জায়গায় একসাথে যাবে।</p>
+
+<div class="tabs">
+<button class="tab on" id="tabCam">📷 ক্যামেরা লাইভ</button>
+<button class="tab" id="tabVid">🎬 ভিডিও লুপ লাইভ</button>
+</div>
+
 <div class="card">
-<video id="preview" autoplay muted playsinline></video>
-<div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap">
+<canvas id="stage" width="1280" height="720"></canvas>
+<div class="row">
 <button class="btn cam" id="camBtn">ক্যামেরা চালু করো</button>
+<button class="btn alt" id="flipBtn">🔄 সামনে/পিছনে ক্যামেরা</button>
 <button class="btn go" id="startBtn">🔴 লাইভ শুরু</button>
 <button class="btn stop" id="stopBtn">লাইভ বন্ধ</button>
 <span id="status"></span>
 </div>
+<small id="modeHint">ক্যামেরা মোড: লাইভ চলার সময়ও 🔄 বাটনে সামনের/পিছনের ক্যামেরা বদলানো যাবে, লাইভ কাটবে না।</small>
 <label>ভিডিও কোয়ালিটি (Bitrate)</label>
 <select id="bitrate"><option value="1500">1500 — ধীর নেট</option><option value="2500">2500 — মাঝারি</option><option value="3500" selected>3500 — ভালো</option><option value="6000">6000 — খুব ভালো নেট</option></select>
 </div>
+
+<div class="card" id="videoCard" style="display:none">
+<b style="font-size:17px">🎬 ভিডিও আপলোড করে লুপ লাইভ</b>
+<p><small>এক মিনিটের ভিডিও দিলেও সেটা বারবার ঘুরে (লুপ) লাইভ চলতে থাকবে। ভিডিওটা এই ডিভাইসে সেভ হয়ে থাকবে — তুমি ডিলিট না করা পর্যন্ত থাকবে, পরে আবার একই ভিডিও দিয়ে লাইভ করা যাবে।</small></p>
+<label>ভিডিও বেছে নাও</label>
+<input type="file" id="fileInput" accept="video/*">
+<div id="savedList"></div>
+<div class="row"><span id="vidInfo"></span></div>
+</div>
+
+<div class="card">
+<b style="font-size:17px">✍️ ভিডিওর উপরে লেখা</b>
+<label>লেখা (লাইভ চলার সময়ও বদলানো যাবে)</label>
+<textarea id="ovText" rows="2" placeholder="যেমন: আসসালামু আলাইকুম, লাইভে স্বাগতম"></textarea>
+<div class="grid">
+<div><label>লেখার সাইজ</label><input type="range" id="ovSize" min="24" max="110" value="54"></div>
+<div><label>লেখার রঙ</label><input type="color" id="ovColor" value="#ffffff"></div>
+<div><label>লেখা কোথায় থাকবে</label>
+<select id="ovPos"><option value="bottom" selected>নিচে</option><option value="top">উপরে</option><option value="middle">মাঝখানে</option></select></div>
+<div><label>পিছনে কালো পর্দা</label>
+<select id="ovBg"><option value="1" selected>হ্যাঁ, লেখা স্পষ্ট দেখাবে</option><option value="0">না</option></select></div>
+</div>
+</div>
+
 <div id="platforms"></div>
 <div class="card"><b>লগ</b><div id="log"></div>
-<small>Stream Key কাউকে দিও না। Key শুধু এই পেজ থেকে সার্ভারে যায়, কোথাও সেভ হয় না।</small></div>
+<small>Stream Key কাউকে দিও না। Key শুধু এই পেজ থেকে সার্ভারে যায়, কোথাও সেভ হয় না। লুপ লাইভের সময় ফোন চার্জে রাখো আর নেট চালু রাখো — ফোন বন্ধ হলে লাইভও বন্ধ হবে।</small></div>
 </div>
+
+<video id="camVideo" autoplay muted playsinline style="display:none"></video>
+<video id="fileVideo" playsinline loop crossorigin="anonymous" style="display:none"></video>
+
 <script>
 const PLATFORMS=[
  {id:"fb",name:"Facebook",url:"rtmps://live-api-s.facebook.com:443/rtmp/"},
@@ -56,28 +100,220 @@ PLATFORMS.forEach(p=>{
 });
 const logEl=document.getElementById("log"),statusEl=document.getElementById("status");
 function log(m){logEl.textContent+=m+"\n";logEl.scrollTop=logEl.scrollHeight;}
-let stream=null,recorder=null,ws=null;
+
+// ---------- stage (canvas compositing: source + overlay text) ----------
+const stage=document.getElementById("stage"),ctx=stage.getContext("2d");
+const camVideo=document.getElementById("camVideo"),fileVideo=document.getElementById("fileVideo");
+let mode="cam";           // "cam" | "vid"
+let facing="user";        // "user" front | "environment" back
+let camStream=null,micStream=null,loopCount=0,videoReady=false,videoName="";
+
+function drawCover(v){
+ const W=stage.width,H=stage.height;
+ ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
+ if(!v||!v.videoWidth){return;}
+ const s=Math.max(W/v.videoWidth,H/v.videoHeight);
+ const w=v.videoWidth*s,h=v.videoHeight*s;
+ ctx.drawImage(v,(W-w)/2,(H-h)/2,w,h);
+}
+function wrapText(text,maxW){
+ const words=text.split(/\s+/),lines=[];let line="";
+ for(const wd of words){
+   const t=line?line+" "+wd:wd;
+   if(ctx.measureText(t).width>maxW&&line){lines.push(line);line=wd;}else line=t;
+ }
+ if(line)lines.push(line);
+ return lines.slice(0,4);
+}
+function drawOverlay(){
+ const text=document.getElementById("ovText").value.trim();
+ if(!text)return;
+ const size=Number(document.getElementById("ovSize").value);
+ const pos=document.getElementById("ovPos").value;
+ ctx.font="bold "+size+"px system-ui, Arial, sans-serif";
+ ctx.textAlign="center";ctx.textBaseline="middle";
+ const lines=wrapText(text,stage.width-80);
+ const lh=size*1.25,total=lh*lines.length;
+ let cy=pos==="top"?40+total/2:pos==="middle"?stage.height/2:stage.height-40-total/2;
+ if(document.getElementById("ovBg").value==="1"){
+   ctx.fillStyle="rgba(0,0,0,0.55)";
+   ctx.fillRect(0,cy-total/2-14,stage.width,total+28);
+ }
+ ctx.fillStyle=document.getElementById("ovColor").value;
+ ctx.shadowColor="rgba(0,0,0,0.8)";ctx.shadowBlur=6;
+ lines.forEach((ln,i)=>ctx.fillText(ln,stage.width/2,cy-total/2+lh*(i+0.5)));
+ ctx.shadowBlur=0;
+}
+function drawStage(){
+ drawCover(mode==="cam"?camVideo:fileVideo);
+ if(mode==="cam"&&!camStream){
+   ctx.fillStyle="#94a3b8";ctx.font="bold 44px system-ui";ctx.textAlign="center";
+   ctx.fillText("ক্যামেরা চালু করো",stage.width/2,stage.height/2);
+ }
+ if(mode==="vid"&&!videoReady){
+   ctx.fillStyle="#94a3b8";ctx.font="bold 40px system-ui";ctx.textAlign="center";
+   ctx.fillText("নিচে ভিডিও বেছে নাও",stage.width/2,stage.height/2);
+ }
+ drawOverlay();
+}
+setInterval(drawStage,33);
+
+// ---------- tabs ----------
+function setMode(m){
+ mode=m;
+ document.getElementById("tabCam").classList.toggle("on",m==="cam");
+ document.getElementById("tabVid").classList.toggle("on",m==="vid");
+ document.getElementById("videoCard").style.display=m==="vid"?"block":"none";
+ document.getElementById("modeHint").textContent=m==="cam"
+   ?"ক্যামেরা মোড: লাইভ চলার সময়ও 🔄 বাটনে সামনের/পিছনের ক্যামেরা বদলানো যাবে, লাইভ কাটবে না।"
+   :"ভিডিও মোড: ভিডিওটা লুপ হয়ে বারবার চলবে। উপরে লেখা বসাতে পারো, লাইভ চলার সময়ও লেখা বদলানো যাবে।";
+ if(m==="vid"&&videoReady)fileVideo.play().catch(()=>{});
+ if(m==="cam"&&videoReady)fileVideo.pause();
+}
+document.getElementById("tabCam").onclick=()=>setMode("cam");
+document.getElementById("tabVid").onclick=()=>setMode("vid");
+
+// ---------- camera (switchable during live: canvas track never changes) ----------
+async function startCamera(){
+ // Video-only on flip so the live mic track is never stopped (audio keeps flowing).
+ const wantAudio=!micStream;
+ const s=await navigator.mediaDevices.getUserMedia({
+   video:{width:{ideal:1280},height:{ideal:720},facingMode:{ideal:facing}},audio:wantAudio});
+ if(camStream)camStream.getVideoTracks().forEach(t=>t.stop());
+ camStream=s;
+ if(wantAudio)micStream=s;
+ camVideo.srcObject=s;
+ await camVideo.play().catch(()=>{});
+}
 document.getElementById("camBtn").onclick=async()=>{
- try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:"user"},audio:true});
-  document.getElementById("preview").srcObject=stream;log("ক্যামেরা চালু হয়েছে ✅");
- }catch(e){log("ক্যামেরা চালু হয়নি: "+e.message);}
+ try{await startCamera();log("ক্যামেরা চালু হয়েছে ✅ ("+(facing==="user"?"সামনের":"পিছনের")+")");}
+ catch(e){log("ক্যামেরা চালু হয়নি: "+e.message);}
 };
+document.getElementById("flipBtn").onclick=async()=>{
+ facing=facing==="user"?"environment":"user";
+ try{
+   await startCamera();
+   log("ক্যামেরা বদল হয়েছে: "+(facing==="user"?"সামনের":"পিছনের")+" ✅ লাইভ চলতে থাকবে");
+ }catch(e){
+   facing=facing==="user"?"environment":"user";
+   log("ক্যামেরা বদল হয়নি: "+e.message);
+ }
+};
+
+// ---------- uploaded video: IndexedDB library (stays until deleted) ----------
+let db=null;
+function openDb(){
+ return new Promise((res,rej)=>{
+  const r=indexedDB.open("multistream-studio",1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore("videos",{keyPath:"name"});};
+  r.onsuccess=()=>{db=r.result;res(db);};
+  r.onerror=()=>rej(r.error);
+ });
+}
+function dbTx(modeName,fn){
+ return new Promise((res,rej)=>{
+  const tx=db.transaction("videos",modeName),st=tx.objectStore("videos");
+  const req=fn(st);
+  tx.oncomplete=()=>res(req?req.result:undefined);
+  tx.onerror=()=>rej(tx.error);
+ });
+}
+async function refreshSaved(){
+ const list=document.getElementById("savedList");list.innerHTML="";
+ if(!db)return;
+ const items=await dbTx("readonly",st=>st.getAll()).catch(()=>[]);
+ (items||[]).forEach(it=>{
+   const d=document.createElement("div");d.className="saved";
+   const mb=(it.blob.size/1048576).toFixed(1);
+   d.innerHTML="<div><b></b><br><small>"+mb+" MB — সেভ করা আছে</small></div>";
+   d.querySelector("b").textContent=it.name;
+   const use=document.createElement("button");use.className="btn alt";use.textContent="এই ভিডিও লাইভ করো";
+   use.onclick=()=>loadVideoBlob(it.blob,it.name);
+   const del=document.createElement("button");del.className="btn del";del.textContent="ডিলিট";
+   del.onclick=async()=>{
+     await dbTx("readwrite",st=>st.delete(it.name));
+     log("ভিডিও ডিলিট হয়েছে: "+it.name);refreshSaved();
+   };
+   const btns=document.createElement("div");btns.className="row";btns.append(use,del);
+   d.appendChild(btns);list.appendChild(d);
+ });
+}
+function loadVideoBlob(blob,name){
+ if(fileVideo.dataset.objUrl)URL.revokeObjectURL(fileVideo.dataset.objUrl);
+ const url=URL.createObjectURL(blob);
+ fileVideo.dataset.objUrl=url;
+ setVideoSource(url,name);
+}
+function setVideoSource(url,name){
+ videoName=name;videoReady=false;loopCount=0;
+ fileVideo.src=url;fileVideo.loop=true;fileVideo.muted=false;
+ fileVideo.onloadedmetadata=()=>{
+   videoReady=true;
+   document.getElementById("vidInfo").textContent=
+     "▶ "+name+" ("+Math.round(fileVideo.duration)+" সেকেন্ড) — লুপ চালু";
+   log("ভিডিও তৈরি: "+name+" — লুপ হয়ে চলবে 🔁");
+   fileVideo.play().catch(()=>{});
+ };
+ fileVideo.onerror=()=>log("ভিডিওটা চালানো যায়নি, অন্য ভিডিও দাও।");
+}
+fileVideo.addEventListener("ended",()=>{ // loop=true normally handles it; backup restart
+ loopCount++;log("লুপ আবার শুরু ("+loopCount+") 🔁");
+ fileVideo.currentTime=0;fileVideo.play().catch(()=>{});
+});
+document.getElementById("fileInput").onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ loadVideoBlob(f,f.name);
+ try{
+   await openDb();
+   await dbTx("readwrite",st=>st.put({name:f.name,blob:f,savedAt:Date.now()}));
+   log("ভিডিও সেভ হয়েছে ✅ ডিলিট না করা পর্যন্ত থাকবে, পরে আবার লাইভ করা যাবে।");
+   refreshSaved();
+ }catch(err){log("ভিডিও সেভ হয়নি (জায়গা কম হতে পারে): "+err.message);}
+};
+openDb().then(refreshSaved).catch(()=>{});
+
+// video handed over from the Android app library (?localvideo=<name>)
+const localName=new URLSearchParams(location.search).get("localvideo");
+if(localName){
+ setMode("vid");
+ setVideoSource("/local-video/"+encodeURIComponent(localName),localName);
+ log("অ্যাপে সেভ করা ভিডিও নেওয়া হয়েছে: "+localName);
+}
+
+// ---------- live ----------
+let recorder=null,ws=null;
+function outputStream(){
+ const out=stage.captureStream(30);
+ let audioTrack=null;
+ if(mode==="cam"&&micStream)audioTrack=micStream.getAudioTracks()[0];
+ if(mode==="vid"){
+   try{
+     const cs=fileVideo.captureStream?fileVideo.captureStream():fileVideo.mozCaptureStream();
+     audioTrack=cs.getAudioTracks()[0]||null;
+   }catch(_){audioTrack=null;}
+ }
+ if(audioTrack)out.addTrack(audioTrack);
+ return out;
+}
 document.getElementById("startBtn").onclick=()=>{
- if(!stream){log("আগে ক্যামেরা চালু করো।");return;}
+ if(mode==="cam"&&!camStream){log("আগে ক্যামেরা চালু করো।");return;}
+ if(mode==="vid"&&!videoReady){log("আগে ভিডিও বেছে নাও।");return;}
  const targets=PLATFORMS.map(p=>({id:p.id,enabled:document.getElementById("en-"+p.id).checked,
    url:document.getElementById("url-"+p.id).value.trim(),key:document.getElementById("key-"+p.id).value.trim()}))
    .filter(t=>t.enabled&&t.url&&t.key);
  if(!targets.length){log("কমপক্ষে একটা প্ল্যাটফর্মে টিক দিয়ে URL ও Key দাও।");return;}
+ if(mode==="vid")fileVideo.play().catch(()=>{});
+ const out=outputStream();
  const proto=location.protocol==="https:"?"wss:":"ws:";
  ws=new WebSocket(proto+"//"+location.host);
  ws.onopen=()=>{
    ws.send(JSON.stringify({type:"start",targets,bitrateKbps:Number(document.getElementById("bitrate").value),
-     hasAudio:stream.getAudioTracks().length>0}));
+     hasAudio:out.getAudioTracks().length>0}));
    const mime=MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")?"video/webm;codecs=vp8,opus":"video/webm";
-   recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4000000});
+   recorder=new MediaRecorder(out,{mimeType:mime,videoBitsPerSecond:4000000});
    recorder.ondataavailable=e=>{if(e.data.size&&ws.readyState===1)ws.send(e.data);};
    recorder.start(250);
+   log(mode==="vid"?"🔴 ভিডিও লুপ লাইভ শুরু":"🔴 ক্যামেরা লাইভ শুরু");
  };
  ws.onmessage=e=>{
    try{const m=JSON.parse(e.data);
