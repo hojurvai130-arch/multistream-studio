@@ -30,6 +30,7 @@ function redact(text, keys) {
 
 function validTarget(t) {
   if (!t || !t.enabled) return false;
+  if (t.id !== "ytshort" && t.id !== "ytlong") return false;
   if (typeof t.url !== "string" || typeof t.key !== "string") return false;
   const url = t.url.trim();
   const key = t.key.trim();
@@ -44,6 +45,9 @@ function validTarget(t) {
 wss.on("connection", (ws) => {
   let ffmpeg = null;
   let secretKeys = [];
+  let stopping = false;
+  let confirmTimer = null;
+  let confirmLive = null;
 
   const send = (obj) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj));
@@ -65,6 +69,7 @@ wss.on("connection", (ws) => {
       try { msg = JSON.parse(data.toString()); } catch { return; }
 
       if (msg.type === "stop") {
+        stopping = true;
         stopFfmpeg();
         send({ type: "status", live: false });
         return;
@@ -80,31 +85,37 @@ wss.on("connection", (ws) => {
       const bitrate = Math.min(8000, Math.max(800, Number(msg.bitrateKbps || 3500) || 3500));
       const hasAudio = msg.hasAudio !== false;
 
+      // Two YouTube destinations from one phone feed, each its own key:
+      // ytshort = খাড়া 720x1280, ytlong = আড়াআড়ি 1280x720. Either or both.
       const join = (t) => `${t.url.trim().replace(/\/+$/, "")}/${t.key.trim()}`;
-      const landscapeTargets = allTargets.filter((t) => t.id !== "tt").map(join);
-      const tiktokTargets = allTargets.filter((t) => t.id === "tt").map(join);
-      const both = landscapeTargets.length > 0 && tiktokTargets.length > 0;
+      const shortTargets = allTargets.filter((t) => t.id === "ytshort").map(join);
+      const longTargets = allTargets.filter((t) => t.id === "ytlong").map(join);
+      const both = shortTargets.length > 0 && longTargets.length > 0;
 
       const args = ["-hide_banner", "-loglevel", "warning", "-i", "pipe:0"];
       if (HAS_LOGO) args.push("-loop", "1", "-i", LOGO_PATH);
 
+      // Long: scale to fit 1280x720 + black pad, never stretch.
+      // Short: centre-crop to 9:16 from any source shape, scale 720x1280.
+      const longFilter = "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1";
+      const shortFilter = "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=720:1280,setsar=1";
       const filters = [];
       if (both) {
-        filters.push("[0:v]split=2[v16][v9]");
+        filters.push("[0:v]split=2[vl][vs]");
         if (HAS_LOGO) {
           filters.push("[1:v]split=2[lgA][lgB]", "[lgA]scale=110:-1[lg1]", "[lgB]scale=90:-1[lg2]");
-          filters.push("[v16][lg1]overlay=W-w-20:20:shortest=1[out16]");
-          filters.push("[v9]crop=ih*9/16:ih,scale=720:1280[v9c]", "[v9c][lg2]overlay=W-w-16:16:shortest=1[out9]");
+          filters.push(`[vl]${longFilter}[vlong]`, "[vlong][lg1]overlay=W-w-20:20:shortest=1[outLong]");
+          filters.push(`[vs]${shortFilter}[vshort]`, "[vshort][lg2]overlay=W-w-16:16:shortest=1[outShort]");
         } else {
-          filters.push("[v16]null[out16]", "[v9]crop=ih*9/16:ih,scale=720:1280[out9]");
+          filters.push(`[vl]${longFilter}[outLong]`, `[vs]${shortFilter}[outShort]`);
         }
-        if (hasAudio) filters.push("[0:a]asplit=2[a16][a9]");
-      } else if (landscapeTargets.length) {
-        if (HAS_LOGO) filters.push("[1:v]scale=110:-1[lg1]", "[0:v][lg1]overlay=W-w-20:20:shortest=1[out16]");
-        else filters.push("[0:v]null[out16]");
+        if (hasAudio) filters.push("[0:a]asplit=2[aLong][aShort]");
+      } else if (longTargets.length) {
+        if (HAS_LOGO) filters.push("[1:v]scale=110:-1[lg1]", `[0:v]${longFilter}[vlong]`, "[vlong][lg1]overlay=W-w-20:20:shortest=1[outLong]");
+        else filters.push(`[0:v]${longFilter}[outLong]`);
       } else {
-        if (HAS_LOGO) filters.push("[1:v]scale=90:-1[lg2]", "[0:v]crop=ih*9/16:ih,scale=720:1280[v9c]", "[v9c][lg2]overlay=W-w-16:16:shortest=1[out9]");
-        else filters.push("[0:v]crop=ih*9/16:ih,scale=720:1280[out9]");
+        if (HAS_LOGO) filters.push("[1:v]scale=90:-1[lg2]", `[0:v]${shortFilter}[vshort]`, "[vshort][lg2]overlay=W-w-16:16:shortest=1[outShort]");
+        else filters.push(`[0:v]${shortFilter}[outShort]`);
       }
       args.push("-filter_complex", filters.join(";"));
 
@@ -120,13 +131,13 @@ wss.on("connection", (ws) => {
         return a;
       };
 
-      if (landscapeTargets.length) {
-        const tee = landscapeTargets.map((u) => `[f=flv:onfail=ignore]${u}`).join("|");
-        args.push(...outArgs("[out16]", both ? "[a16]" : "0:a", bitrate), "-f", "tee", tee);
+      if (longTargets.length) {
+        const tee = longTargets.map((u) => `[f=flv:onfail=ignore]${u}`).join("|");
+        args.push(...outArgs("[outLong]", both ? "[aLong]" : "0:a", bitrate), "-f", "tee", tee);
       }
-      if (tiktokTargets.length) {
-        const tee = tiktokTargets.map((u) => `[f=flv:onfail=ignore]${u}`).join("|");
-        args.push(...outArgs("[out9]", both ? "[a9]" : "0:a", 2800), "-f", "tee", tee);
+      if (shortTargets.length) {
+        const tee = shortTargets.map((u) => `[f=flv:onfail=ignore]${u}`).join("|");
+        args.push(...outArgs("[outShort]", both ? "[aShort]" : "0:a", Math.min(bitrate, 2800)), "-f", "tee", tee);
       }
 
       try {
@@ -140,23 +151,49 @@ wss.on("connection", (ws) => {
         const line = redact(d.toString(), secretKeys).trim();
         if (line) send({ type: "log", message: line.slice(-220) });
       });
+      const proc = ffmpeg;
+      stopping = false;
+      let confirmed = false;
+      // Confirm "live" only after real video data arrived AND ffmpeg
+      // survived opening the RTMP outputs (wrong key/unreachable = it exits).
+      confirmLive = () => {
+        if (confirmed || confirmTimer) return;
+        confirmTimer = setTimeout(() => {
+          confirmTimer = null;
+          if (ffmpeg === proc && !stopping) {
+            confirmed = true;
+            send({ type: "status", live: true });
+            send({ type: "log", message: `🔴 লাইভ চলছে: ${[longTargets.length ? "🖥️ লং" : "", shortTargets.length ? "📱 শর্ট" : ""].filter(Boolean).join(" + ")} YouTube লাইভে পাঠানো হচ্ছে।` });
+          }
+        }, 1500);
+        confirmTimer.unref();
+      };
       ffmpeg.on("error", () => {
-        ffmpeg = null;
+        clearTimeout(confirmTimer); confirmTimer = null; confirmLive = null;
+        if (ffmpeg === proc) ffmpeg = null;
         send({ type: "error", message: "ffmpeg পাওয়া যায়নি। সার্ভারে ffmpeg ইনস্টল করুন।" });
         send({ type: "status", live: false });
       });
       ffmpeg.on("close", () => {
-        ffmpeg = null;
+        clearTimeout(confirmTimer); confirmTimer = null; confirmLive = null;
+        const wasStopping = stopping;
+        if (ffmpeg === proc) ffmpeg = null;
         secretKeys = [];
+        if (!wasStopping) {
+          send({ type: "error", message: confirmed
+            ? "লাইভ হঠাৎ বন্ধ হয়ে গেছে। Stream Key ঠিক আছে কিনা দেখে আবার চেষ্টা করো।"
+            : "লাইভ শুরু হয়নি। Stream Key ঠিক আছে কিনা আর YouTube-এ লাইভের অনুমতি আছে কিনা দেখো।" });
+        }
         send({ type: "status", live: false });
       });
-      send({ type: "status", live: true });
-      send({ type: "log", message: `লাইভ শুরু: ${allTargets.length}টি প্ল্যাটফর্মে পাঠানো হচ্ছে।` });
+      send({ type: "status", live: false, ready: true });
+      send({ type: "log", message: "🟡 সার্ভার লাইভ তৈরি করছে…" });
       return;
     }
 
     // Binary video chunk
     if (ffmpeg && ffmpeg.stdin.writable) {
+      if (confirmLive) confirmLive();
       try { ffmpeg.stdin.write(data); } catch {}
     }
   });
