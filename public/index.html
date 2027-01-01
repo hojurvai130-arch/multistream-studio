@@ -3,13 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Multistream Studio — একসাথে সব জায়গায় লাইভ</title>
+<title>Multistream Studio — YouTube লাইভ</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,Arial,sans-serif;background:#0b1120;color:#fff}
 .wrap{max-width:980px;margin:auto;padding:16px}
 h1{color:#facc15;font-size:24px;margin:8px 0}
 .card{background:#16213a;border:1px solid #2b3a5f;border-radius:14px;padding:14px;margin:12px 0}
-canvas{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px}
+canvas{width:100%;height:auto;background:#000;border-radius:12px;display:block}
+canvas.portrait{width:min(100%,400px);margin:0 auto}
+#liveBanner{border-radius:14px;padding:16px;margin:12px 0;font-size:22px;font-weight:800;text-align:center;border:2px solid #475569;background:#1e293b;color:#e2e8f0}
+#liveBanner.starting{background:#713f12;border-color:#facc15;color:#fef08a}
+#liveBanner.live{background:#7f1d1d;border-color:#ef4444;color:#fff}
+#liveBanner.failed{background:#450a0a;border-color:#dc2626;color:#fecaca}
 label{display:block;font-size:13px;color:#cbd5e1;margin:8px 0 4px}
 input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff}
 input[type=color]{height:44px;padding:4px}
@@ -31,7 +36,8 @@ small{color:#94a3b8}
 <body>
 <div class="wrap">
 <h1>🎥 Multistream Studio</h1>
-<p>একবার লাইভ করলেই Facebook, YouTube, TikTok, X — সব জায়গায় একসাথে যাবে।</p>
+<p>YouTube লাইভ — শর্ট (খাড়া), লং (আড়াআড়ি), অথবা দুটো একসাথে।</p>
+<div id="liveBanner">⚪ লাইভ বন্ধ</div>
 
 <div class="tabs">
 <button class="tab on" id="tabCam">📷 ক্যামেরা লাইভ</button>
@@ -40,6 +46,7 @@ small{color:#94a3b8}
 
 <div class="card">
 <canvas id="stage" width="1280" height="720"></canvas>
+<small id="aspectHint">নিচে শর্ট/লং বেছে নিলে উপরের ছবিটা সেই মাপে বদলে যাবে।</small>
 <div class="row">
 <button class="btn cam" id="camBtn">ক্যামেরা চালু করো</button>
 <button class="btn alt" id="flipBtn">🔄 সামনে/পিছনে ক্যামেরা</button>
@@ -75,6 +82,8 @@ small{color:#94a3b8}
 </div>
 </div>
 
+<div class="card"><b style="font-size:17px">▶️ YouTube লাইভ বেছে নাও</b>
+<p><small>একটা অথবা দুটোতেই টিক দিতে পারো। <b>দুটো একসাথে চালাতে দুটো আলাদা Stream Key লাগবে</b> (YouTube Studio থেকে দুটো লাইভ/key বানিয়ে নাও) — একটা key দিয়ে একটাই লাইভ হবে। Stream Key বসালেই টিক নিজে নিজে পড়ে যাবে।</small></p></div>
 <div id="platforms"></div>
 <div class="card"><b>লগ</b><div id="log"></div>
 <small>Stream Key কাউকে দিও না। Key শুধু এই পেজ থেকে সার্ভারে যায়, কোথাও সেভ হয় না। লুপ লাইভের সময় ফোন চার্জে রাখো আর নেট চালু রাখো — ফোন বন্ধ হলে লাইভও বন্ধ হবে।</small></div>
@@ -85,10 +94,8 @@ small{color:#94a3b8}
 
 <script>
 const PLATFORMS=[
- {id:"fb",name:"Facebook",url:"rtmps://live-api-s.facebook.com:443/rtmp/"},
- {id:"yt",name:"YouTube",url:"rtmp://a.rtmp.youtube.com/live2"},
- {id:"tt",name:"TikTok (খাড়া ভিডিও 9:16)",url:""},
- {id:"x",name:"X (Twitter)",url:""}
+ {id:"ytshort",name:"📱 শর্ট লাইভ (খাড়া 9:16)",url:"rtmp://a.rtmp.youtube.com/live2"},
+ {id:"ytlong",name:"🖥️ লং লাইভ (আড়াআড়ি 16:9)",url:"rtmp://a.rtmp.youtube.com/live2"}
 ];
 const box=document.getElementById("platforms");
 PLATFORMS.forEach(p=>{
@@ -98,8 +105,65 @@ PLATFORMS.forEach(p=>{
  +'<div><label>Stream Key</label><input id="key-'+p.id+'" type="password" placeholder="তোমার stream key"></div></div>';
  box.appendChild(d);
 });
+// Auto-tick: stream key বসালেই ওই প্ল্যাটফর্মে নিজে নিজে টিক পড়বে
+PLATFORMS.forEach(p=>{
+ document.getElementById("key-"+p.id).addEventListener("input",e=>{
+   if(e.target.value.trim())document.getElementById("en-"+p.id).checked=true;
+   updateStageAspect();
+ });
+ document.getElementById("en-"+p.id).addEventListener("change",updateStageAspect);
+});
 const logEl=document.getElementById("log"),statusEl=document.getElementById("status");
 function log(m){logEl.textContent+=m+"\n";logEl.scrollTop=logEl.scrollHeight;}
+
+// ---------- live status banner (আসল সার্ভার অবস্থা অনুযায়ী) ----------
+let liveState="off",liveStartedAt=0,liveTimer=null,userStopping=false;
+const bannerEl=document.getElementById("liveBanner");
+function fmtElapsed(ms){
+ const sec=Math.floor(ms/1000),h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;
+ const mm=String(m).padStart(2,"0"),ss=String(x).padStart(2,"0");
+ return h?h+":"+mm+":"+ss:mm+":"+ss;
+}
+function setLiveState(state){
+ liveState=state;
+ bannerEl.className=state==="off"?"":state;
+ if(state==="off")bannerEl.textContent="⚪ লাইভ বন্ধ";
+ if(state==="starting")bannerEl.textContent="🟡 লাইভ শুরু হচ্ছে… অপেক্ষা করো";
+ if(state==="failed")bannerEl.textContent="❌ লাইভ ব্যর্থ — কারণ নিচের লগে দেখো";
+ if(state==="live"){
+   if(!liveStartedAt)liveStartedAt=Date.now();
+   const tick=()=>{bannerEl.textContent="🔴 লাইভ চলছে — "+fmtElapsed(Date.now()-liveStartedAt);};
+   tick();clearInterval(liveTimer);liveTimer=setInterval(tick,1000);
+ }else{
+   clearInterval(liveTimer);liveTimer=null;
+   if(state!=="starting")liveStartedAt=0;
+ }
+ statusEl.innerHTML=state==="live"?'<span class="live">🔴 LIVE</span>'
+   :state==="starting"?"🟡 শুরু হচ্ছে…":state==="failed"?"❌ ব্যর্থ":'<span class="ok">বন্ধ</span>';
+}
+
+// ---------- stage aspect: টিক অনুযায়ী নিজে বদলায় ----------
+// শুধু শর্ট = খাড়া 720x1280; লং বা দুটোই = আড়াআড়ি 1280x720
+// (দুটো একসাথে হলে সার্ভার মাঝখান কেটে শর্ট বানায়, তাই বিষয় মাঝখানে রাখো)
+let orientation="long";
+function updateStageAspect(){
+ if(liveState==="live"||liveState==="starting")return;
+ const shortOn=document.getElementById("en-ytshort").checked;
+ const longOn=document.getElementById("en-ytlong").checked;
+ const want=(shortOn&&!longOn)?"short":"long";
+ document.getElementById("aspectHint").textContent=
+   shortOn&&longOn?"দুটোই চালু: লং আড়াআড়ি যাবে, শর্ট মাঝখান কেটে খাড়া যাবে — মুখ/বিষয় মাঝখানে রাখো।"
+   :want==="short"?"📱 শর্ট লাইভ: খাড়া 9:16 (720x1280) যাবে।"
+   :"🖥️ লং লাইভ: আড়াআড়ি 16:9 (1280x720) যাবে।";
+ if(want===orientation)return;
+ orientation=want;
+ const stageEl=document.getElementById("stage");
+ if(want==="short"){stageEl.width=720;stageEl.height=1280;stageEl.classList.add("portrait");}
+ else{stageEl.width=1280;stageEl.height=720;stageEl.classList.remove("portrait");}
+ if(typeof camStream!=="undefined"&&camStream&&mode==="cam"){
+   startCamera().catch(e=>log("ক্যামেরা আবার চালু হয়নি: "+e.message));
+ }
+}
 
 // ---------- stage (canvas compositing: source + overlay text) ----------
 const stage=document.getElementById("stage"),ctx=stage.getContext("2d");
@@ -178,7 +242,7 @@ async function startCamera(){
  // Video-only on flip so the live mic track is never stopped (audio keeps flowing).
  const wantAudio=!micStream;
  const s=await navigator.mediaDevices.getUserMedia({
-   video:{width:{ideal:1280},height:{ideal:720},facingMode:{ideal:facing}},audio:wantAudio});
+   video:{width:{ideal:orientation==="short"?720:1280},height:{ideal:orientation==="short"?1280:720},facingMode:{ideal:facing}},audio:wantAudio});
  if(camStream)camStream.getVideoTracks().forEach(t=>t.stop());
  camStream=s;
  if(wantAudio)micStream=s;
@@ -296,38 +360,79 @@ function outputStream(){
  return out;
 }
 document.getElementById("startBtn").onclick=()=>{
- if(mode==="cam"&&!camStream){log("আগে ক্যামেরা চালু করো।");return;}
- if(mode==="vid"&&!videoReady){log("আগে ভিডিও বেছে নাও।");return;}
+ if(liveState==="live"||liveState==="starting"){log("লাইভ ইতিমধ্যে চলছে/শুরু হচ্ছে।");return;}
+ if(mode==="cam"&&!camStream){log("আগে ক্যামেরা চালু করো।");setLiveState("failed");return;}
+ if(mode==="vid"&&!videoReady){log("আগে ভিডিও বেছে নাও।");setLiveState("failed");return;}
+ // Key বসানো থাকলে টিক না থাকলেও নিজে নিজে টিক দিয়ে নাও
+ PLATFORMS.forEach(p=>{
+   if(document.getElementById("key-"+p.id).value.trim()
+      &&document.getElementById("url-"+p.id).value.trim())
+     document.getElementById("en-"+p.id).checked=true;
+ });
  const targets=PLATFORMS.map(p=>({id:p.id,enabled:document.getElementById("en-"+p.id).checked,
    url:document.getElementById("url-"+p.id).value.trim(),key:document.getElementById("key-"+p.id).value.trim()}))
    .filter(t=>t.enabled&&t.url&&t.key);
- if(!targets.length){log("কমপক্ষে একটা প্ল্যাটফর্মে টিক দিয়ে URL ও Key দাও।");return;}
+ if(!targets.length){
+   log("কোনো Stream Key বসানো নাই — আগে শর্ট বা লং লাইভের Stream Key বসাও, টিক নিজে নিজেই পড়বে।");
+   setLiveState("failed");return;
+ }
  if(mode==="vid")fileVideo.play().catch(()=>{});
  const out=outputStream();
+ userStopping=false;
+ setLiveState("starting");
+ updateStageAspect();
+ const names=targets.map(t=>t.id==="ytshort"?"📱 শর্ট":"🖥️ লং").join(" + ");
+ log("🟡 সার্ভারে যোগাযোগ হচ্ছে… ("+names+" লাইভ)");
  const proto=location.protocol==="https:"?"wss:":"ws:";
  ws=new WebSocket(proto+"//"+location.host);
+ let recorderStarted=false;
  ws.onopen=()=>{
    ws.send(JSON.stringify({type:"start",targets,bitrateKbps:Number(document.getElementById("bitrate").value),
-     hasAudio:out.getAudioTracks().length>0}));
-   const mime=MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")?"video/webm;codecs=vp8,opus":"video/webm";
-   recorder=new MediaRecorder(out,{mimeType:mime,videoBitsPerSecond:4000000});
-   recorder.ondataavailable=e=>{if(e.data.size&&ws.readyState===1)ws.send(e.data);};
-   recorder.start(250);
-   log(mode==="vid"?"🔴 ভিডিও লুপ লাইভ শুরু":"🔴 ক্যামেরা লাইভ শুরু");
+     hasAudio:out.getAudioTracks().length>0,orientation,
+     width:orientation==="short"?720:1280,height:orientation==="short"?1280:720}));
  };
  ws.onmessage=e=>{
    try{const m=JSON.parse(e.data);
      if(m.type==="log")log(m.message);
-     if(m.type==="error")log("❌ "+m.message);
-     if(m.type==="status")statusEl.innerHTML=m.live?'<span class="live">🔴 LIVE</span>':'<span class="ok">বন্ধ</span>';
+     if(m.type==="error"){
+       log("❌ "+m.message);
+       if(!userStopping)setLiveState("failed");
+       if(recorder&&recorder.state!=="inactive")recorder.stop();
+       try{ws.close();}catch(_){}
+     }
+     if(m.type==="status"&&(m.ready||m.live)){
+       // সার্ভার তৈরি — ভিডিও পাঠানো শুরু; ব্যানারে লাইভ দেখাবে সার্ভার নিশ্চিত করলে
+       if(!recorderStarted){
+         recorderStarted=true;
+         const mime=MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")?"video/webm;codecs=vp8,opus":"video/webm";
+         recorder=new MediaRecorder(out,{mimeType:mime,videoBitsPerSecond:4000000});
+         recorder.ondataavailable=ev=>{if(ev.data.size&&ws.readyState===1)ws.send(ev.data);};
+         recorder.start(250);
+       }
+       if(m.live){setLiveState("live");log(mode==="vid"?"🔴 ভিডিও লুপ লাইভ চলছে":"🔴 ক্যামেরা লাইভ চলছে");}
+     }
+     if(m.type==="status"&&!m.live&&!m.ready&&!userStopping&&liveState!=="failed"){
+       log("❌ সার্ভার থেকে লাইভ বন্ধ হয়ে গেছে।");
+       setLiveState("failed");
+       if(recorder&&recorder.state!=="inactive")recorder.stop();
+     }
    }catch(_){}
  };
- ws.onclose=()=>{statusEl.textContent="সংযোগ বন্ধ";};
+ ws.onerror=()=>{if(!userStopping){log("❌ সার্ভারে যোগাযোগ হয়নি। নেট দেখে আবার চেষ্টা করো।");setLiveState("failed");}};
+ ws.onclose=()=>{
+   if(userStopping){setLiveState("off");log("⚪ লাইভ বন্ধ হয়েছে।");}
+   else if(liveState==="live"||liveState==="starting"){
+     log("❌ সার্ভারের সংযোগ কেটে গেছে, লাইভ বন্ধ।");setLiveState("failed");
+   }
+   if(recorder&&recorder.state!=="inactive")recorder.stop();
+ };
 };
 document.getElementById("stopBtn").onclick=()=>{
+ if(liveState==="off"){log("লাইভ এখন বন্ধই আছে।");return;}
+ userStopping=true;
  if(recorder&&recorder.state!=="inactive")recorder.stop();
- if(ws&&ws.readyState===1){ws.send(JSON.stringify({type:"stop"}));setTimeout(()=>ws.close(),500);}
- statusEl.textContent="বন্ধ করা হচ্ছে...";
+ if(ws&&ws.readyState===1){ws.send(JSON.stringify({type:"stop"}));setTimeout(()=>{try{ws.close();}catch(_){}},500);}
+ else setLiveState("off");
 };
 </script>
 </body>
